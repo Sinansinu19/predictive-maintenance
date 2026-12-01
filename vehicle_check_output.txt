@@ -1,0 +1,17 @@
+model features: ['vehicle_type', 'engine_rpm', 'vehicle_speed_kmph', 'coolant_temp_c', 'oil_pressure_bar', 'battery_voltage_v', 'engine_load_pct', 'mileage_km']
+ROC-AUC: 0.993
+              precision    recall  f1-score   support
+
+           0      0.981     0.984     0.982      3578
+           1      0.960     0.951     0.955      1422
+
+    accuracy                          0.975      5000
+   macro avg      0.970     0.968     0.969      5000
+weighted avg      0.975     0.975     0.975      5000
+
+confusion matrix  TN=3522 FP=56 FN=70 TP=1352
+probability spread  min 0.000  mean 0.288  max 1.000
+normal car     -> 0.005
+coolant 110C   -> 1.000
+oil 0.8 bar    -> 1.000
+battery 11.5V  -> 1.000
