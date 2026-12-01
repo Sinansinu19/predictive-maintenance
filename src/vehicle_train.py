@@ -5,40 +5,26 @@ import joblib
 import json
 import os
 
-print("Generating unbiased, physics-based vehicle dataset...")
-np.random.seed(42)
-n_samples = 5000
+print("Loading robust, physics-based synthetic vehicle dataset...")
 
-# Generate randomized sensor data for both vehicle types
-vehicle_types = np.random.choice(['heavy_truck', 'passenger_car'], n_samples)
-rpm = np.random.uniform(500, 8000, n_samples)
-speed = np.random.uniform(0, 160, n_samples)
-temp = np.random.uniform(60, 130, n_samples)
+# Load the new dataset (assuming script is run from project root)
+df = pd.read_csv('data/vehicle_health_dataset.csv')
 
-# Define physical failure rules (Sensors drive the failure, not the vehicle type)
-failure = np.zeros(n_samples)
-failure[(rpm > 6500) & (temp > 110)] = 1  # High RPM and overheating
-failure[(temp > 120)] = 1                 # Critical overheating
-failure[(speed > 140) & (rpm > 7000)] = 1 # Redlining at high speeds
+# Enforce strict numerical mapping for vehicle types (Do NOT use get_dummies)
+type_mapping = {'bike': 0, 'car': 1, 'bus': 2, 'truck': 3}
+df['vehicle_type'] = df['vehicle_type'].map(type_mapping)
 
-# Add 5% noise to simulate real-world sensor unreliability
-flip_idx = np.random.choice(n_samples, size=int(n_samples*0.05), replace=False)
-failure[flip_idx] = 1 - failure[flip_idx]
+# Define the exact new features
+features = [
+    'vehicle_type', 'engine_rpm', 'vehicle_speed_kmph', 
+    'coolant_temp_c', 'oil_pressure_bar', 'battery_voltage_v', 
+    'engine_load_pct', 'mileage_km'
+]
 
-df = pd.DataFrame({
-    'vehicle_type': vehicle_types,
-    'sensor_rpm': rpm,
-    'sensor_speed': speed,
-    'sensor_temp': temp,
-    'machine_failure': failure
-})
+X = df[features]
+y = df['needs_maintenance']
 
-# One-hot encode and prepare for XGBoost
-df = pd.get_dummies(df, columns=['vehicle_type'])
-X = df.drop('machine_failure', axis=1)
-y = df['machine_failure']
-
-print("Training sensor-focused XGBoost model...")
+print("Training sensor-focused XGBoost model on updated features...")
 model = XGBClassifier(eval_metric='logloss', random_state=42)
 model.fit(X, y)
 
