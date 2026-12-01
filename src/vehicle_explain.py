@@ -5,37 +5,53 @@ import numpy as np
 import pandas as pd
 import shap
 
+TYPE_MAP = {"bike": 0, "car": 1, "bus": 2, "truck": 3}
+FEATURE_COLS = [
+    "vehicle_type",
+    "engine_rpm",
+    "vehicle_speed_kmph",
+    "coolant_temp_c",
+    "oil_pressure_bar",
+    "battery_voltage_v",
+    "engine_load_pct",
+    "mileage_km",
+]
+
 
 def generate_vehicle_shap():
-    data_path = "data/processed/vehicle_fusion/master_vehicle_data.csv"
+    data_path = "data/vehicle_health_dataset.csv"
     model_path = "models/vehicle/vehicle_failure_model.joblib"
-    metrics_path = "models/vehicle/vehicle_metrics.json"
     output_path = "models/vehicle/vehicle_shap_summary.json"
 
     model = joblib.load(model_path)
-    with open(metrics_path, "r") as f:
-        feature_cols = json.load(f)["feature_columns"]
+    feature_cols = list(getattr(model, "feature_names_in_", FEATURE_COLS))
 
     df = pd.read_csv(data_path)
-    X = pd.get_dummies(
-        df[["vehicle_type", "sensor_rpm", "sensor_speed", "sensor_temp"]],
-        columns=["vehicle_type"],
-        drop_first=False,
-    )
-    # Ensure exact column order and numeric types for SHAP
-    X = X.reindex(columns=feature_cols, fill_value=0).astype(float)
+    raw_types = df["vehicle_type"].astype(str).str.lower()
 
-    # Sample up to 1,000 rows per vehicle type for fast, balanced SHAP computation
-    truck_idx = df[df["vehicle_type"] == "heavy_truck"].sample(n=min(1000, (df["vehicle_type"] == "heavy_truck").sum()), random_state=42).index
-    car_idx = df[df["vehicle_type"] == "passenger_car"].sample(n=min(1000, (df["vehicle_type"] == "passenger_car").sum()), random_state=42).index
-    sample_idx = truck_idx.union(car_idx)
+    if df["vehicle_type"].dtype == "O":
+        df["vehicle_type"] = raw_types.map(TYPE_MAP)
 
+    X = df[feature_cols].astype(float)
+
+    # Sample up to 500 rows per vehicle type (2,000 rows max) for balanced SHAP computation
+    sample_indices = []
+    for v_name in TYPE_MAP:
+        subset = df[raw_types == v_name]
+        if not subset.empty:
+            sample_indices.append(
+                subset.sample(n=min(500, len(subset)), random_state=42).index
+            )
+
+    sample_idx = sample_indices[0].union_many(sample_indices[1:]) if hasattr(sample_indices[0], "union_many") else pd.Index(np.concatenate([idx.values for idx in sample_indices]))
     X_sample = X.loc[sample_idx]
-    types_sample = df.loc[sample_idx, "vehicle_type"]
+    types_sample = raw_types.loc[sample_idx]
 
     print("Computing SHAP values for multi-vehicle model...")
     explainer = shap.TreeExplainer(model)
     shap_values = explainer.shap_values(X_sample)
+    if isinstance(shap_values, list):
+        shap_values = shap_values[1]
 
     def summarize(vals):
         mean_abs = np.abs(vals).mean(axis=0)
@@ -44,11 +60,11 @@ def generate_vehicle_shap():
             for col, val in sorted(zip(feature_cols, mean_abs), key=lambda x: x[1], reverse=True)
         }
 
-    summary = {
-        "overall_feature_importance": summarize(shap_values),
-        "heavy_truck_importance": summarize(shap_values[types_sample.values == "heavy_truck"]),
-        "passenger_car_importance": summarize(shap_values[types_sample.values == "passenger_car"]),
-    }
+    summary = {"overall_feature_importance": summarize(shap_values)}
+    for v_name in TYPE_MAP:
+        mask = types_sample.values == v_name
+        if mask.any():
+            summary[f"{v_name}_importance"] = summarize(shap_values[mask])
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     with open(output_path, "w") as f:
