@@ -1,0 +1,52 @@
+{
+  "overall_feature_importance": {
+    "coolant_temp_c": 2.5281,
+    "oil_pressure_bar": 2.0037,
+    "vehicle_type": 1.5861,
+    "battery_voltage_v": 1.2535,
+    "engine_rpm": 0.9602,
+    "engine_load_pct": 0.7436,
+    "mileage_km": 0.4503,
+    "vehicle_speed_kmph": 0.2993
+  },
+  "bike_importance": {
+    "vehicle_type": 2.4185,
+    "coolant_temp_c": 2.4174,
+    "oil_pressure_bar": 1.8823,
+    "engine_rpm": 1.404,
+    "battery_voltage_v": 1.1432,
+    "engine_load_pct": 0.7489,
+    "mileage_km": 0.5294,
+    "vehicle_speed_kmph": 0.3683
+  },
+  "car_importance": {
+    "coolant_temp_c": 2.4153,
+    "oil_pressure_bar": 2.0109,
+    "vehicle_type": 1.8047,
+    "battery_voltage_v": 1.3409,
+    "engine_rpm": 0.8306,
+    "engine_load_pct": 0.6405,
+    "mileage_km": 0.3585,
+    "vehicle_speed_kmph": 0.3279
+  },
+  "bus_importance": {
+    "coolant_temp_c": 2.6912,
+    "oil_pressure_bar": 1.9712,
+    "battery_voltage_v": 1.3565,
+    "vehicle_type": 1.1081,
+    "engine_rpm": 0.8222,
+    "engine_load_pct": 0.6852,
+    "mileage_km": 0.4246,
+    "vehicle_speed_kmph": 0.2445
+  },
+  "truck_importance": {
+    "coolant_temp_c": 2.5884,
+    "oil_pressure_bar": 2.1506,
+    "battery_voltage_v": 1.1732,
+    "vehicle_type": 1.013,
+    "engine_load_pct": 0.9,
+    "engine_rpm": 0.7839,
+    "mileage_km": 0.4888,
+    "vehicle_speed_kmph": 0.2565
+  }
+}
