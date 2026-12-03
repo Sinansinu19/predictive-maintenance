@@ -409,6 +409,17 @@ def render_sidebar():
                     st.session_state.selected_page = page
                     st.rerun()
 
+        # Vehicle Health is a standalone sidebar destination, outside the
+        # expandable Industrial Maintenance navigation menu.
+        if st.button(
+            "🚗 Vehicle Health",
+            key="nav_vehicle_health_standalone",
+            use_container_width=True,
+            type="primary" if st.session_state.selected_page == "Vehicle Health" else "secondary",
+        ):
+            st.session_state.selected_page = "Vehicle Health"
+            st.rerun()
+
         st.markdown("---")
 
         st.markdown(
@@ -1480,6 +1491,195 @@ def render_project_status():
     )
 
 
+
+
+# ============================================================
+# VEHICLE HEALTH MONITORING
+# ============================================================
+
+def render_vehicle_health():
+    """Run the separate vehicle failure model and show local SHAP evidence."""
+    st.markdown(
+        '<div class="section-heading">🚗 Vehicle Health Monitoring</div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="section-description">Enter vehicle sensor readings to '
+        'estimate maintenance risk. This page uses the separate 8-feature '
+        'vehicle model and does not modify the industrial-machine pipeline.</div>',
+        unsafe_allow_html=True,
+    )
+
+    st.info(
+        "This is a software-based prediction interface. Readings must be "
+        "entered manually or supplied by an external vehicle/telematics data "
+        "source; this dashboard does not directly connect to vehicle sensors."
+    )
+
+    with st.form("vehicle_health_prediction_form"):
+        vehicle_type = st.selectbox(
+            "Vehicle Type",
+            ["bike", "car", "bus", "truck"],
+            index=1,
+            help="The model encodes bike=0, car=1, bus=2, truck=3.",
+        )
+
+        st.markdown("### Sensor Readings")
+        left, middle, right = st.columns(3)
+
+        with left:
+            engine_rpm = st.number_input(
+                "Engine RPM", min_value=0.0, value=2200.0, step=100.0,
+                help="Engine revolutions per minute.",
+            )
+            vehicle_speed = st.number_input(
+                "Vehicle Speed (km/h)", min_value=0.0, value=60.0, step=1.0,
+            )
+            coolant_temp = st.number_input(
+                "Coolant Temperature (°C)", min_value=0.0, value=88.0, step=1.0,
+            )
+
+        with middle:
+            oil_pressure = st.number_input(
+                "Oil Pressure (bar)", min_value=0.0, value=2.6, step=0.1,
+                format="%.2f",
+            )
+            battery_voltage = st.number_input(
+                "Battery Voltage (V)", min_value=0.0, value=14.1, step=0.1,
+                format="%.2f",
+            )
+            engine_load = st.number_input(
+                "Engine Load (%)", min_value=0.0, max_value=100.0,
+                value=38.0, step=1.0,
+            )
+
+        with right:
+            mileage = st.number_input(
+                "Mileage (km)", min_value=0.0, value=45000.0, step=1000.0,
+            )
+            st.markdown("#### Model Configuration")
+            st.caption("Failure alert threshold is loaded from threshold.json.")
+            st.caption("Model features are taken in the trained model's feature order.")
+
+        submitted = st.form_submit_button(
+            "🔍 Analyse Vehicle Health",
+            use_container_width=True,
+            type="primary",
+        )
+
+    if submitted:
+        try:
+            from vehicle_predict import predict_vehicle_failure
+
+            with st.spinner("Loading vehicle model and generating SHAP explanation..."):
+                result = predict_vehicle_failure(
+                    vehicle_type=vehicle_type,
+                    engine_rpm=engine_rpm,
+                    vehicle_speed_kmph=vehicle_speed,
+                    coolant_temp_c=coolant_temp,
+                    oil_pressure_bar=oil_pressure,
+                    battery_voltage_v=battery_voltage,
+                    engine_load_pct=engine_load,
+                    mileage_km=mileage,
+                )
+            st.session_state["last_vehicle_result"] = result
+            st.session_state["last_vehicle_inputs"] = {
+                "vehicle_type": vehicle_type,
+                "engine_rpm": engine_rpm,
+                "vehicle_speed_kmph": vehicle_speed,
+                "coolant_temp_c": coolant_temp,
+                "oil_pressure_bar": oil_pressure,
+                "battery_voltage_v": battery_voltage,
+                "engine_load_pct": engine_load,
+                "mileage_km": mileage,
+            }
+            st.success("Vehicle prediction completed.")
+        except Exception as error:
+            st.error(f"Vehicle prediction could not be completed: {error}")
+            st.caption(
+                "Check that vehicle_predict.py, models/vehicle/"
+                "vehicle_failure_model.joblib, and models/vehicle/threshold.json "
+                "are in the project root."
+            )
+            return
+
+    result = st.session_state.get("last_vehicle_result")
+    if not result:
+        st.info("Enter the sensor readings and select Analyse Vehicle Health.")
+        return
+
+    st.divider()
+    st.markdown("### Prediction Results")
+
+    probability = float(result["failure_probability"])
+    threshold = float(result["threshold"])
+    risk = str(result["risk_level"]).upper()
+
+    metric1, metric2, metric3 = st.columns(3)
+    metric1.metric("Failure Probability", f"{probability * 100:.2f}%")
+    metric2.metric("Alert Threshold", f"{threshold * 100:.1f}%")
+    metric3.metric("Risk Classification", risk)
+
+    if result["failure_predicted"]:
+        st.error("⚠ FAILURE RISK: The model probability has reached or exceeded the configured threshold.")
+    elif risk == "MODERATE":
+        st.warning("Moderate risk detected. Review the sensor readings and monitor the vehicle.")
+    else:
+        st.success("LOW RISK: The model probability is below the configured alert threshold.")
+
+    # SHAP values are displayed as model contribution values, not percentages.
+    contributions = result.get("shap_contributions", {})
+    if contributions:
+        shap_df = pd.DataFrame(
+            [{"Sensor Feature": str(name), "SHAP Contribution": float(value)}
+             for name, value in contributions.items()]
+        )
+        shap_df["Absolute Contribution"] = shap_df["SHAP Contribution"].abs()
+        shap_df = shap_df.sort_values("Absolute Contribution", ascending=True)
+
+        st.markdown("### 🧠 SHAP Explanation")
+        st.caption(
+            "Positive contributions push the model output toward failure; "
+            "negative contributions push it away. Values are model-space "
+            "contributions, not percentages or sensor thresholds."
+        )
+        shap_fig = px.bar(
+            shap_df,
+            x="SHAP Contribution",
+            y="Sensor Feature",
+            orientation="h",
+            color="SHAP Contribution",
+            color_continuous_scale="RdBu_r",
+            title="Feature Contributions for This Prediction",
+        )
+        shap_fig.update_layout(**CHART_LAYOUT, height=390, showlegend=False)
+        st.plotly_chart(shap_fig, use_container_width=True)
+
+        with st.expander("View SHAP contribution values"):
+            st.dataframe(
+                shap_df[["Sensor Feature", "SHAP Contribution"]]
+                .sort_values("SHAP Contribution", key=lambda s: s.abs(), ascending=False),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+    st.markdown("### 🔧 Mechanic Recommendations")
+    for recommendation in result.get("mechanic_recommendations", []):
+        if result["failure_predicted"]:
+            st.warning(recommendation)
+        else:
+            st.info(recommendation)
+
+    with st.expander("View complete vehicle prediction output"):
+        st.json(result)
+
+    st.caption(
+        "Prediction is based on the uploaded model and the readings entered "
+        "above. It is decision support, not a substitute for a physical "
+        "inspection or professional diagnosis."
+    )
+
+
 # ============================================================
 # MAIN APPLICATION
 # ============================================================
@@ -1622,6 +1822,14 @@ def main():
     elif selected_page == "Project Status":
 
         render_project_status()
+
+    # ========================================================
+    # VEHICLE HEALTH
+    # ========================================================
+
+    elif selected_page == "Vehicle Health":
+
+        render_vehicle_health()
 
     # Footer
 
