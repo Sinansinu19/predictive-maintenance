@@ -1,7 +1,13 @@
 import json
+from pathlib import Path
+
 import joblib
 import pandas as pd
 import shap
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+VEHICLE_MODEL_PATH = PROJECT_ROOT / "models" / "vehicle" / "vehicle_failure_model.joblib"
+VEHICLE_THRESHOLD_PATH = PROJECT_ROOT / "models" / "vehicle" / "threshold.json"
 
 TYPE_MAP = {"bike": 0, "car": 1, "bus": 2, "truck": 3}
 REVERSE_TYPE_MAP = {v: k for k, v in TYPE_MAP.items()}
@@ -39,9 +45,14 @@ def predict_vehicle_failure(
     engine_load_pct,
     mileage_km,
 ):
-    model = joblib.load("models/vehicle/vehicle_failure_model.joblib")
-    with open("models/vehicle/threshold.json", "r") as f:
-        threshold = json.load(f)["threshold"]
+    if not VEHICLE_MODEL_PATH.is_file():
+        raise FileNotFoundError(f"Vehicle model file not found: {VEHICLE_MODEL_PATH}")
+    if not VEHICLE_THRESHOLD_PATH.is_file():
+        raise FileNotFoundError(f"Vehicle threshold file not found: {VEHICLE_THRESHOLD_PATH}")
+
+    model = joblib.load(VEHICLE_MODEL_PATH)
+    with open(VEHICLE_THRESHOLD_PATH, "r", encoding="utf-8") as f:
+        threshold = float(json.load(f)["threshold"])
 
     type_code, type_label = _encode_vehicle_type(vehicle_type)
 

@@ -1,13 +1,20 @@
-"""Vehicle Health Monitoring page: isolated 8-feature automotive condition monitoring."""
+"""Vehicle Health Monitoring page: FastAPI-backed 8-feature automotive monitoring."""
+
+from datetime import datetime
+from typing import Callable
 
 import pandas as pd
+import requests
 import streamlit as st
 
+from src import config
 from ui.charts import (
     make_arc_progress_gauge,
     make_level_bar_chart,
     make_needle_gauge,
+    make_risk_donut_chart,
     make_shap_bar_chart,
+    make_trend_line_chart,
 )
 from ui.theme import (
     COLORS,
@@ -170,16 +177,129 @@ def _sensor_cards_row(inputs: dict) -> None:
             )
 
 
-def render() -> None:
-    """Render the isolated Vehicle Health Monitoring module."""
-    st.markdown(
-        '<div style="background:#FFFFFF;border:1px solid #E5E7EB;border-radius:10px;padding:10px 14px;'
-        'margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">'
-        '<span style="font-size:12.5px;color:#475569;">Software prediction interface: readings are entered manually or supplied by external telematics; no direct live vehicle sensor bus is attached.</span>'
-        f'{status_badge("Manual / Telematics Input", "info")}'
-        '</div>',
-        unsafe_allow_html=True,
+def _render_vehicle_history() -> None:
+    """Render session prediction history, risk charts, and CSV export."""
+    render_section_heading(
+        "Vehicle Prediction History",
+        "Session history, risk breakdown, probability trend, and CSV export",
     )
+    history = st.session_state.get("vehicle_history", [])
+    if not history:
+        st.info(
+            "No prediction history available. Run your first vehicle prediction above to create history."
+        )
+        return
+
+    history_df = pd.DataFrame(history)
+    total = len(history_df)
+    high_risk = int((history_df["Risk Level"] == "HIGH").sum())
+    moderate_risk = int((history_df["Risk Level"] == "MODERATE").sum())
+    low_risk = int((history_df["Risk Level"] == "LOW").sum())
+
+    m1, m2, m3, m4 = st.columns(4, gap="medium")
+    m1.metric("Total Predictions", total)
+    m2.metric("High Risk", high_risk)
+    m3.metric("Moderate Risk", moderate_risk)
+    m4.metric("Low Risk", low_risk)
+
+    st.markdown('<div style="height:8px;"></div>', unsafe_allow_html=True)
+
+    c_left, c_right = st.columns([1, 1.35], gap="medium")
+    with c_left:
+        with st.container(border=True):
+            render_card_header("Risk Distribution", f"{total} Runs", "info")
+            risk_df = history_df["Risk Level"].value_counts().reset_index()
+            risk_df.columns = ["Risk Level", "Count"]
+            fig_pie = make_risk_donut_chart(
+                risk_df,
+                names_col="Risk Level",
+                values_col="Count",
+                height=265,
+            )
+            st.plotly_chart(fig_pie, use_container_width=True, config={"displayModeBar": False})
+
+    with c_right:
+        with st.container(border=True):
+            render_card_header("Failure Probability Trend", "Prediction Timeline", "neutral")
+            trend_df = history_df.copy()
+            trend_df["Run #"] = range(1, len(trend_df) + 1)
+            fig_trend = make_trend_line_chart(
+                trend_df,
+                x_col="Run #",
+                y_cols=[("Failure Probability (%)", "Failure Probability (%)", COLORS["accent"])],
+                y_title="Failure Prob (%)",
+                x_title="Prediction #",
+                height=265,
+                show_markers=True,
+            )
+            st.plotly_chart(fig_trend, use_container_width=True, config={"displayModeBar": False})
+
+    with st.container(border=True):
+        render_card_header("Previous Predictions", f"Latest {total}", "neutral")
+        st.dataframe(
+            history_df.iloc[::-1],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        act_left, act_right = st.columns([2.2, 1], gap="medium")
+        with act_left:
+            csv_data = history_df.to_csv(index=False).encode("utf-8")
+            st.download_button(
+                label="Download Complete History (CSV)",
+                data=csv_data,
+                file_name="vehicle_prediction_history.csv",
+                mime="text/csv",
+                use_container_width=True,
+                type="primary",
+            )
+        with act_right:
+            if st.button(
+                "Clear Prediction History",
+                key="clear_vehicle_history_btn",
+                use_container_width=True,
+                type="secondary",
+            ):
+                st.session_state["vehicle_history"] = []
+                st.session_state.pop("last_vehicle_result", None)
+                st.session_state.pop("last_vehicle_inputs", None)
+                st.rerun()
+
+
+def render(
+    vehicle_api_status: dict | None = None,
+    predict_vehicle_api_fn: Callable | None = None,
+) -> None:
+    """Render the FastAPI-backed 8-feature Vehicle Health Monitoring module."""
+    if "vehicle_history" not in st.session_state:
+        st.session_state["vehicle_history"] = []
+
+    api_reachable = isinstance(vehicle_api_status, dict)
+    api_ready = bool(api_reachable and vehicle_api_status.get("status") == "ok")
+
+    if api_ready:
+        thresh_pct = float(vehicle_api_status.get("threshold", 0.6)) * 100.0
+        st.markdown(
+            '<div style="background:#FFFFFF;border:1px solid #E5E7EB;border-radius:10px;padding:10px 14px;'
+            'margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">'
+            f'<span style="font-size:12.5px;color:#334155;">Vehicle AI Model Online via FastAPI (<code>/api/vehicle/predict</code>) • Configured Threshold: <b>{thresh_pct:.0f}%</b></span>'
+            f'{status_badge("Vehicle API Online", "online", with_dot=True)}'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+    elif api_reachable:
+        st.error(
+            "Vehicle Health FastAPI endpoint is reachable, but the model or threshold artifact is unavailable "
+            f"(model_available={vehicle_api_status.get('model_available')}, "
+            f"threshold_available={vehicle_api_status.get('threshold_available')}). "
+            "Verify `models/vehicle/vehicle_failure_model.joblib` and `models/vehicle/threshold.json`."
+        )
+    else:
+        st.error(
+            f"Vehicle Health FastAPI service is offline at `http://{config.API_HOST}:{config.API_PORT}/api/vehicle/health`. "
+            "Start the backend server before running vehicle predictions:"
+        )
+        st.code(f"python -m uvicorn src.api:app --reload --port {config.API_PORT}")
 
     defaults = st.session_state.get(
         "last_vehicle_inputs",
@@ -272,23 +392,17 @@ def render() -> None:
             submitted = st.form_submit_button("Analyse Vehicle Health", use_container_width=True, type="primary")
 
     if submitted:
-        try:
-            from src.vehicle_predict import predict_vehicle_failure
-
-            with st.spinner("Running vehicle XGBoost model and SHAP explainer..."):
-                result = predict_vehicle_failure(
-                    vehicle_type=vehicle_type,
-                    engine_rpm=engine_rpm,
-                    vehicle_speed_kmph=vehicle_speed,
-                    coolant_temp_c=coolant_temp,
-                    oil_pressure_bar=oil_pressure,
-                    battery_voltage_v=battery_voltage,
-                    engine_load_pct=engine_load,
-                    mileage_km=mileage,
-                )
-
-            st.session_state["last_vehicle_result"] = result
-            st.session_state["last_vehicle_inputs"] = {
+        if not api_reachable:
+            st.error(
+                "Vehicle prediction blocked: FastAPI Vehicle Health service is offline. "
+                f"Start `python -m uvicorn src.api:app --reload --port {config.API_PORT}` and try again."
+            )
+        elif not api_ready or predict_vehicle_api_fn is None:
+            st.error(
+                "Vehicle prediction blocked: the vehicle ML model or threshold is unavailable on the FastAPI server."
+            )
+        else:
+            payload = {
                 "vehicle_type": vehicle_type,
                 "engine_rpm": engine_rpm,
                 "vehicle_speed_kmph": vehicle_speed,
@@ -298,10 +412,37 @@ def render() -> None:
                 "engine_load_pct": engine_load,
                 "mileage_km": mileage,
             }
-            st.success("Vehicle health prediction completed.")
-        except Exception as error:
-            st.error(f"Vehicle prediction could not be completed: {error}")
-            return
+            try:
+                with st.spinner("Sending vehicle readings to FastAPI (/api/vehicle/predict)..."):
+                    result = predict_vehicle_api_fn(**payload)
+
+                st.session_state["last_vehicle_result"] = result
+                st.session_state["last_vehicle_inputs"] = payload
+                st.session_state["vehicle_history"].append(
+                    {
+                        "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        "Vehicle Type": vehicle_type.title(),
+                        "Engine RPM": engine_rpm,
+                        "Speed (km/h)": vehicle_speed,
+                        "Coolant (°C)": coolant_temp,
+                        "Oil Pressure (bar)": oil_pressure,
+                        "Battery (V)": battery_voltage,
+                        "Engine Load (%)": engine_load,
+                        "Mileage (km)": mileage,
+                        "Failure Probability (%)": round(float(result["failure_probability"]) * 100.0, 2),
+                        "Risk Level": str(result["risk_level"]).upper(),
+                        "Failure Predicted": "YES" if result["failure_predicted"] else "NO",
+                    }
+                )
+                st.success("Vehicle health prediction completed via FastAPI and saved to history.")
+            except requests.HTTPError as error:
+                detail = error.response.text if error.response is not None else str(error)
+                status_code = error.response.status_code if error.response is not None else "HTTP"
+                st.error(f"FastAPI Vehicle Error ({status_code}): {detail}")
+            except requests.RequestException as error:
+                st.error(f"FastAPI connection error during vehicle prediction: {error}")
+            except (KeyError, TypeError, ValueError) as error:
+                st.error(f"Unexpected response from Vehicle Health API: {error}")
 
     active_inputs = st.session_state.get("last_vehicle_inputs", defaults)
     render_section_heading("Vehicle Sensor Telemetry", "Visual inspection of the 7 entered sensor readings and vehicle class")
@@ -310,6 +451,12 @@ def render() -> None:
     result = st.session_state.get("last_vehicle_result")
     if not result:
         st.info("Adjust the sensor inputs above and click **Analyse Vehicle Health** to compute failure risk, SHAP drivers, and mechanic guidance.")
+        st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
+        _render_vehicle_history()
+        st.caption(
+            "Predictions use the 8-feature XGBoost vehicle model served via FastAPI (`/api/vehicle/predict`). "
+            "Intended for demonstration and decision support, not as a replacement for certified diagnostics."
+        )
         return
 
     st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
@@ -394,3 +541,10 @@ def render() -> None:
 
         with st.expander("View complete vehicle prediction output"):
             st.json(result)
+
+    st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
+    _render_vehicle_history()
+    st.caption(
+        "Predictions use the 8-feature XGBoost vehicle model served via FastAPI (`/api/vehicle/predict`). "
+        "Intended for demonstration and decision support, not as a replacement for certified diagnostics."
+    )

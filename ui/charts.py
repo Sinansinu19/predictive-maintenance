@@ -326,6 +326,7 @@ def make_trend_line_chart(
     x_title: str = "",
     height: int = 270,
     fill_primary: bool = True,
+    show_markers: bool = False,
 ) -> go.Figure:
     """Multi-series smooth line/area Plotly chart with clean SaaS styling."""
     fig = go.Figure()
@@ -337,7 +338,8 @@ def make_trend_line_chart(
                 x=df[x_col],
                 y=df[col],
                 name=label,
-                mode="lines",
+                mode="lines+markers" if show_markers else "lines",
+                marker={"size": 7, "color": color} if show_markers else None,
                 line={"color": color, "width": 2.2, "shape": "spline", "smoothing": 0.8},
                 fill="tozeroy" if (idx == 0 and fill_primary) else None,
                 fillcolor="rgba(91, 92, 230, 0.10)" if (idx == 0 and fill_primary) else None,
@@ -465,5 +467,38 @@ def make_horizontal_bar_chart(
             "tickfont": {"size": 11.5, "color": COLORS["text_secondary"]},
         },
     )
+    fig.update_layout(**layout)
+    return fig
+
+
+def make_risk_donut_chart(
+    df: pd.DataFrame,
+    names_col: str,
+    values_col: str,
+    height: int = 260,
+) -> go.Figure:
+    """Clean light-theme donut chart for risk-level counts."""
+    color_map = {
+        "HIGH": COLORS["red"],
+        "MODERATE": COLORS["amber"],
+        "LOW": COLORS["green"],
+    }
+    labels = df[names_col].tolist()
+    values = df[values_col].tolist()
+    colors = [color_map.get(str(lbl).upper(), COLORS["accent"]) for lbl in labels]
+
+    fig = go.Figure(
+        go.Pie(
+            labels=labels,
+            values=values,
+            hole=0.52,
+            marker={"colors": colors, "line": {"color": "#FFFFFF", "width": 2}},
+            textinfo="percent+label",
+            textfont={"size": 11.5},
+            hovertemplate="<b>%{label}</b>: %{value} (%{percent})<extra></extra>",
+        )
+    )
+    layout = base_chart_layout(height=height, margin={"l": 12, "r": 12, "t": 16, "b": 16})
+    layout.update(showlegend=True)
     fig.update_layout(**layout)
     return fig

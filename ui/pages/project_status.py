@@ -19,10 +19,11 @@ def _read_json(path: Path) -> dict:
         return {}
 
 
-def render(api_online: bool) -> None:
+def render(api_online: bool, vehicle_api_status: dict | None = None) -> None:
     """Render component readiness and model performance summaries."""
     vehicle_model_path = config.MODELS_DIR / "vehicle" / "vehicle_failure_model.joblib"
     vehicle_metrics_path = config.MODELS_DIR / "vehicle" / "vehicle_metrics.json"
+    vehicle_endpoint_ok = bool(vehicle_api_status and vehicle_api_status.get("status") == "ok")
 
     checks = [
         ("AI4I 2020 Raw Dataset", config.AI4I_PATH.is_file(), str(config.AI4I_PATH.name)),
@@ -34,6 +35,7 @@ def render(api_online: bool) -> None:
         ("NASA FD001 RUL Quantile Models", config.RUL_MODEL_PATH.is_file(), str(config.RUL_MODEL_PATH.name)),
         ("Vehicle Health XGBoost Model", vehicle_model_path.is_file(), "models/vehicle/vehicle_failure_model.joblib"),
         ("FastAPI Inference Server", api_online, f"http://{config.API_HOST}:{config.API_PORT}"),
+        ("Vehicle Health API Endpoint", vehicle_endpoint_ok, "/api/vehicle/health"),
     ]
 
     ready_count = sum(1 for _, ok, _ in checks if ok)

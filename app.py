@@ -93,6 +93,52 @@ def get_api_prediction(
     return response.json()
 
 
+def check_vehicle_api_status() -> dict | None:
+    """Check whether the FastAPI Vehicle Health endpoint is reachable and ready."""
+    try:
+        response = requests.get(
+            f"http://{config.API_HOST}:{config.API_PORT}/api/vehicle/health",
+            timeout=3,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data if isinstance(data, dict) else None
+    except (requests.RequestException, ValueError):
+        return None
+
+
+def get_vehicle_api_prediction(
+    vehicle_type: str,
+    engine_rpm: float,
+    vehicle_speed_kmph: float,
+    coolant_temp_c: float,
+    oil_pressure_bar: float,
+    battery_voltage_v: float,
+    engine_load_pct: float,
+    mileage_km: float,
+) -> dict:
+    """Send 8-feature vehicle sensor inputs to FastAPI `/api/vehicle/predict`."""
+    response = requests.post(
+        f"http://{config.API_HOST}:{config.API_PORT}/api/vehicle/predict",
+        json={
+            "vehicle_type": vehicle_type,
+            "engine_rpm": engine_rpm,
+            "vehicle_speed_kmph": vehicle_speed_kmph,
+            "coolant_temp_c": coolant_temp_c,
+            "oil_pressure_bar": oil_pressure_bar,
+            "battery_voltage_v": battery_voltage_v,
+            "engine_load_pct": engine_load_pct,
+            "mileage_km": mileage_km,
+        },
+        timeout=60,
+    )
+    response.raise_for_status()
+    data = response.json()
+    if not isinstance(data, dict) or "prediction" not in data:
+        raise ValueError("Unexpected response format from /api/vehicle/predict.")
+    return data["prediction"]
+
+
 @st.cache_data
 def load_test_data() -> pd.DataFrame:
     """Load the processed AI4I 2020 test dataset."""
@@ -219,9 +265,14 @@ def main():
             prepare_features_fn=prepare_rul_test_features,
         )
     elif selected_page == "Project Status":
-        project_status.render(api_online=api_online)
+        vehicle_api_status = check_vehicle_api_status() if api_online else None
+        project_status.render(api_online=api_online, vehicle_api_status=vehicle_api_status)
     elif selected_page == "Vehicle Health":
-        vehicle_health.render()
+        vehicle_api_status = check_vehicle_api_status() if api_online else None
+        vehicle_health.render(
+            vehicle_api_status=vehicle_api_status,
+            predict_vehicle_api_fn=get_vehicle_api_prediction,
+        )
 
     st.markdown(
         '<div class="pm-footer">'

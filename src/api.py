@@ -10,9 +10,11 @@ from src.features import make_input_row
 from src.decision import load_threshold
 from src.failure_model import load_failure_model, predict_failure_proba
 from src.anomaly import detect_anomalies
+from src.vehicle_api import router as vehicle_router
 
 # --- Initialize FastAPI ---
 app = FastAPI(title="Predictive Maintenance Live API - Contract v4.1")
+app.include_router(vehicle_router)
 @app.get("/")
 def root():
     return {
@@ -36,7 +38,7 @@ try:
         raise FileNotFoundError("Model files not found in the config paths.")
     
     active_threshold = load_threshold()
-    print(f"✅ Models loaded successfully. Active threshold: {active_threshold}")
+    print(f"[OK] Models loaded successfully. Active threshold: {active_threshold}")
 except Exception as e:
     raise RuntimeError(f"Startup failed. Ensure models are trained and saved: {e}")
 
