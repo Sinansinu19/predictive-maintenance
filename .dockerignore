@@ -1,0 +1,10 @@
+.git
+.pytest_cache
+__pycache__
+*.py[cod]
+.venv
+venv
+.vscode
+tests
+app1.py
+vehicle_check_output.txt

@@ -1,0 +1,28 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY .streamlit/ .streamlit/
+COPY assets/ assets/
+COPY data/ data/
+COPY models/ models/
+COPY src/ src/
+COPY ui/ ui/
+COPY app.py start.sh ./
+
+RUN sed -i 's/\r$//' /app/start.sh && chmod +x /app/start.sh
+
+EXPOSE 80
+
+CMD ["/app/start.sh"]

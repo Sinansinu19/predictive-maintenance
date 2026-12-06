@@ -110,8 +110,8 @@ ENV_DISCLAIMER = (
     "not evidence that weather causes failures."
 )
 
-API_HOST = "127.0.0.1"
-API_PORT = 8001
+API_HOST = "localhost"
+API_PORT = 8000
 
 if __name__ == "__main__":
     print(f"Base Directory: {BASE_DIR}")
